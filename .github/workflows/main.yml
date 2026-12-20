@@ -1,3 +1,4 @@
+name: Compilar mod
 on:
   push:
   workflow_dispatch:
@@ -13,13 +14,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: current
-      - name: Compilar (com interface gráfica)
-        id: full
-        continue-on-error: true
-        run: gradle build --stacktrace
-      - name: Plano B (sem interface gráfica)
-        if: steps.full.outcome == 'failure'
-        run: gradle clean build -Pgui=false --stacktrace
+      - name: Compilar (tenta ate 3 vezes)
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            echo "Tentativa $i"
+            if gradle build --stacktrace > build.log 2>&1; then ok=1; break; fi
+            if grep -q "error:" build.log; then
+              echo "Erro de codigo. Tentando sem a interface grafica."
+              if gradle clean build -Pgui=false --stacktrace > build2.log 2>&1; then ok=1; break; fi
+              cp build2.log build.log
+              break
+            fi
+            sleep 60
+          done
+          [ "$ok" = "1" ]
+      - name: Resumo dos erros
+        if: failure()
+        run: |
+          echo "### Erros (tire um print daqui)" >> $GITHUB_STEP_SUMMARY
+          echo "<pre>" >> $GITHUB_STEP_SUMMARY
+          grep -E "error:|What went wrong|status code|Could not" -A2 build.log | head -60 | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' >> $GITHUB_STEP_SUMMARY
+          echo "</pre>" >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
           name: baritone-chest-organizer
